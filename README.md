@@ -1,8 +1,8 @@
-# NetEmu
+# Raijin
 
-**NetEmu** is an experimental, browser-based **Bring-Your-Own-File (BYOF)** emulation and game runtime platform built with **Zig**, **WebAssembly (Wasm)**, and **TypeScript**.
+**Raijin** is an experimental, browser-based **Bring-Your-Own-File (BYOF)** emulation and game runtime platform built with **Zig**, **WebAssembly (Wasm)**, and **TypeScript**.
 
-> ⚠️ **Educational Purposes Only:** NetEmu does not host, distribute, or provide any copyrighted game files, ROMs, or system keys. Users must supply their own legally dumped files locally in their browser.
+> ⚠️ **Educational Purposes Only:** Raijin does not host, distribute, or provide any copyrighted game files, ROMs, or system keys. Users must supply their own legally dumped files locally in their browser.
 
 ## Tech Stack
 * **Core Engine / Runtime:** [Zig](https://ziglang.org) compiled directly to WebAssembly (`wasm32-freestanding`)
