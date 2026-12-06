@@ -1,4 +1,5 @@
 const std = @import("std");
+const cpu = @import("cpu.zig");
 const Aes128 = std.crypto.core.aes.Aes128;
 
 var memory_buffer: [16 * 1024 * 1024]u8 = undefined;
@@ -275,11 +276,17 @@ export fn decrypt_exefs_at_buffer(size: usize) u32 {
 
             if (std.mem.eql(u8, fname, "main")) {
                 const main_pos = data_base + @as(usize, @intCast(d_off));
-                if (main_pos + 0x110 <= size) {
-                    const nso_magic = memory_buffer[main_pos .. main_pos + 4];
-                    const inst0 = readU32LE(memory_buffer[0..size], main_pos + 0x100);
-                    const inst1 = readU32LE(memory_buffer[0..size], main_pos + 0x104);
-                    writer.print(" ARM64 Executable ({s}): 0x{X:0>8}, 0x{X:0>8}\n", .{ nso_magic, inst0, inst1 }) catch {};
+                const main_end = main_pos + @as(usize, @intCast(f_size));
+                if (main_end <= size) {
+                    const guest_ram = memory_buffer[4 * 1024 * 1024 ..];
+                    const code_bytes = cpu.loadNso0(memory_buffer[main_pos..main_end], guest_ram);
+                    var n: usize = 0;
+                    while (n < 64 and cpu.step(guest_ram)) : (n += 1) {}
+                    const stop_inst = readU32LE(guest_ram, @intCast(cpu.state.pc -| 4));
+                    writer.print(" NSO0 .text uitgepakt (LZ4): {d:.2} KB in Guest RAM\n", .{ @as(f64, @floatFromInt(code_bytes)) / 1024.0 }) catch {};
+                    writer.print(" ARM64 CPU: {d} stappen | PC=0x{X} | X8=0x{X} | X9=0x{X} | StopInst=0x{X:0>8}\n", .{
+                        cpu.state.steps, cpu.state.pc, cpu.state.x[8], cpu.state.x[9], stop_inst
+                    }) catch {};
                 }
             }
         }
