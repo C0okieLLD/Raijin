@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="web/public/svgviewer-output.svg" alt="Raijin Logo" width="110" height="110" />
+  <img src="web/public/svgviewer-png-output.png" alt="Raijin Logo" width="110" height="110" />
 </p>
 
 <h1 align="center">Raijin</h1>
