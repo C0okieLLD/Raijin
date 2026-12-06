@@ -1,3 +1,4 @@
+import "./style.css";
 interface NetEmuExports {
   memory: WebAssembly.Memory;
   get_buffer_ptr(): number;
@@ -7,7 +8,12 @@ interface NetEmuExports {
   load_keys_buffer(size: number): number;
   scan_nsp_table(size: number): number;
   get_largest_nca_offset(): bigint;
+  get_exefs_offset(): bigint;
+  get_tik_offset(): bigint;
+  get_tik_size(): bigint;
+  load_tik_buffer(size: number): number;
   decrypt_nca_at_buffer(size: number): number;
+  decrypt_exefs_at_buffer(size: number): number;
   update_player(dx: number, dy: number): void;
   get_player_x(): number;
   get_player_y(): number;
@@ -76,11 +82,28 @@ async function bootstrap(): Promise<void> {
       new Uint8Array(exports.memory.buffer, exports.get_buffer_ptr(), ncaView.length).set(ncaView);
 
       if (exports.decrypt_nca_at_buffer(ncaView.length) === 1) {
-        const infoPtr = exports.get_info_ptr();
-        const infoLen = exports.get_info_len();
-        const text = new TextDecoder().decode(new Uint8Array(exports.memory.buffer, infoPtr, infoLen));
-        nspInspector.style.display = 'block';
-        nspInspector.textContent = text;
+        const tikSize = Number(exports.get_tik_size());
+        if (tikSize > 0 && tikSize <= exports.get_max_buffer_size()) {
+          const tikOffset = Number(exports.get_tik_offset());
+          const tikBuf = await file.slice(tikOffset, tikOffset + tikSize).arrayBuffer();
+          const tikView = new Uint8Array(tikBuf);
+          new Uint8Array(exports.memory.buffer, exports.get_buffer_ptr(), tikView.length).set(tikView);
+          exports.load_tik_buffer(tikView.length);
+        }
+
+        const exefsOffset = Number(exports.get_exefs_offset());
+        const readLen = Math.min(4 * 1024 * 1024, exports.get_max_buffer_size(), file.size - exefsOffset);
+        const exefsBuf = await file.slice(exefsOffset, exefsOffset + readLen).arrayBuffer();
+        const exefsView = new Uint8Array(exefsBuf);
+        new Uint8Array(exports.memory.buffer, exports.get_buffer_ptr(), exefsView.length).set(exefsView);
+
+        if (exports.decrypt_exefs_at_buffer(exefsView.length) === 1) {
+          const infoPtr = exports.get_info_ptr();
+          const infoLen = exports.get_info_len();
+          const text = new TextDecoder().decode(new Uint8Array(exports.memory.buffer, infoPtr, infoLen));
+          nspInspector.style.display = 'block';
+          nspInspector.textContent = text;
+        }
       } else {
         nspInspector.style.display = 'block';
         nspInspector.textContent = `⚠️ NCA gevonden op offset 0x${ncaOffset.toString(16).toUpperCase()} — laad eerst prod.keys!`;

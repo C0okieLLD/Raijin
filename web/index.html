@@ -1,80 +1,58 @@
 <!DOCTYPE html>
-<html lang="nl">
+<html lang="nl" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NetEmu — Phase 3 (AES-XTS NCA Decryptor)</title>
-  <style>
-    body {
-      background: #0d1117;
-      color: #e6edf3;
-      font-family: system-ui, -apple-system, sans-serif;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      margin: 0;
-      padding: 20px;
-    }
-    .header { text-align: center; margin-bottom: 14px; }
-    .badges { display: flex; gap: 10px; justify-content: center; margin-top: 8px; flex-wrap: wrap; }
-    .badge { background: #161b22; border: 1px solid #30363d; padding: 4px 10px; border-radius: 6px; font-size: 13px; }
-    .byof-row { display: flex; gap: 12px; margin-bottom: 12px; width: 800px; max-width: 95vw; }
-    .dropzone {
-      flex: 1;
-      border: 2px dashed #58a6ff;
-      background: #161b22;
-      padding: 14px 18px;
-      border-radius: 10px;
-      text-align: center;
-      cursor: pointer;
-    }
-    .dropzone.keys { border-color: #d29922; }
-    #nspInspector {
-      display: none;
-      background: #161b22;
-      border: 1px solid #30363d;
-      border-radius: 8px;
-      padding: 12px 16px;
-      width: 768px;
-      max-width: 90vw;
-      margin-bottom: 14px;
-      font-family: ui-monospace, monospace;
-      font-size: 12px;
-      white-space: pre-wrap;
-      color: #7ee787;
-      max-height: 220px;
-      overflow-y: auto;
-    }
-    canvas { border: 2px solid #30363d; border-radius: 8px; background: #000; max-width: 95vw; }
-  </style>
+  <title>Raijin ⚡ — Nintendo Switch Web Runtime</title>
 </head>
-<body>
-  <div class="header">
-    <h1>NetEmu 🎮 <small style="color:#d29922;font-size:14px;">Phase 3 (Keys + AES NCA Decryptor)</small></h1>
-    <div class="badges">
-      <span class="badge" id="wasmStatus">Zig Wasm: Laden...</span>
-      <span class="badge" id="gpuStatus">WebGPU: Checken...</span>
-      <span class="badge" id="sabStatus">SharedArrayBuffer: Checken...</span>
-      <span class="badge" id="fpsCounter">FPS: 0</span>
+<body class="min-h-screen bg-zinc-950 text-zinc-100 antialiased selection:bg-amber-500/30">
+  <div class="mx-auto flex max-w-5xl flex-col items-center px-4 py-8">
+    <!-- Header -->
+    <header class="mb-6 flex flex-col items-center text-center">
+      <div class="mb-2 inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300">
+        <span>BYOF Switch Runtime</span>
+        <span class="text-amber-500/60">•</span>
+        <span>Phase 4.5 (ExeFS &amp; NSO0)</span>
+      </div>
+      <h1 class="bg-gradient-to-r from-white via-zinc-200 to-amber-400 bg-clip-text text-4xl font-extrabold tracking-tight text-transparent sm:text-5xl">
+        Raijin ⚡
+      </h1>
+      <p class="mt-1.5 text-sm text-zinc-400">
+        WebAssembly (Zig) + WebGPU + SharedArrayBuffer Engine
+      </p>
+
+      <!-- Status Pills -->
+      <div class="mt-4 flex flex-wrap justify-center gap-2">
+        <span id="wasmStatus" class="rounded-lg border border-zinc-800 bg-zinc-900/90 px-3 py-1.5 text-xs font-medium text-zinc-300 shadow-sm">Zig Wasm: Laden...</span>
+        <span id="gpuStatus" class="rounded-lg border border-zinc-800 bg-zinc-900/90 px-3 py-1.5 text-xs font-medium text-zinc-300 shadow-sm">WebGPU: Checken...</span>
+        <span id="sabStatus" class="rounded-lg border border-zinc-800 bg-zinc-900/90 px-3 py-1.5 text-xs font-medium text-zinc-300 shadow-sm">SharedArrayBuffer: Checken...</span>
+        <span id="fpsCounter" class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 font-mono text-xs font-semibold text-emerald-400">FPS: 0</span>
+      </div>
+    </header>
+
+    <!-- BYOF Dropzones -->
+    <section class="mb-5 grid w-full max-w-3xl grid-cols-1 gap-4 sm:grid-cols-2">
+      <div id="keyDropzone" class="group cursor-pointer rounded-2xl border-2 border-dashed border-amber-500/40 bg-zinc-900/60 p-5 text-center transition hover:border-amber-400 hover:bg-zinc-900">
+        <div class="text-sm font-semibold text-zinc-100 group-hover:text-amber-300">1. Laad <code class="rounded bg-zinc-800 px-1.5 py-0.5 text-amber-300">prod.keys</code></div>
+        <input type="file" id="keyInput" class="hidden" />
+        <div id="keyInfo" class="mt-2 text-xs text-amber-400/90">Nog geen keys geladen</div>
+      </div>
+
+      <div id="dropzone" class="group cursor-pointer rounded-2xl border-2 border-dashed border-sky-500/40 bg-zinc-900/60 p-5 text-center transition hover:border-sky-400 hover:bg-zinc-900">
+        <div class="text-sm font-semibold text-zinc-100 group-hover:text-sky-300">2. Laad <code class="rounded bg-zinc-800 px-1.5 py-0.5 text-sky-300">.nsp</code> Game File</div>
+        <input type="file" id="fileInput" class="hidden" />
+        <div id="fileInfo" class="mt-2 text-xs text-sky-400/90">Nog geen game geladen</div>
+      </div>
+    </section>
+
+    <!-- ExeFS / NSO0 Inspector -->
+    <pre id="nspInspector" style="display:none" class="mb-5 max-h-56 w-full max-w-3xl overflow-y-auto rounded-xl border border-emerald-500/30 bg-zinc-900/95 p-4 font-mono text-xs leading-relaxed text-emerald-300 shadow-lg"></pre>
+
+    <!-- Viewport Canvas -->
+    <div class="overflow-hidden rounded-2xl border border-zinc-800 bg-black p-1 shadow-2xl shadow-black/80">
+      <canvas id="screen" width="800" height="600" class="max-w-full rounded-xl bg-black"></canvas>
     </div>
   </div>
-
-  <div class="byof-row">
-    <div class="dropzone keys" id="keyDropzone">
-      <strong>1. Laad <code>prod.keys</code></strong>
-      <input type="file" id="keyInput" style="display:none" />
-      <div id="keyInfo" style="margin-top:6px;color:#d29922;font-size:12px;">Nog geen keys geladen</div>
-    </div>
-
-    <div class="dropzone" id="dropzone">
-      <strong>2. Laad <code>.nsp</code> Game File</strong>
-      <input type="file" id="fileInput" style="display:none" />
-      <div id="fileInfo" style="margin-top:6px;color:#58a6ff;font-size:12px;">Nog geen game geladen</div>
-    </div>
-  </div>
-
-  <pre id="nspInspector"></pre>
-  <canvas id="screen" width="800" height="600"></canvas>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
