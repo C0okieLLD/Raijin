@@ -1,6 +1,12 @@
-# Raijin
+<p align="center">
+  <img src="web/public/raijin-logo.svg" alt="Raijin Logo" width="110" height="110" />
+</p>
 
-An experimental, browser-based Nintendo Switch runtime built with **Zig**, **TypeScript**, and **WebGPU**.
+<h1 align="center">Raijin</h1>
+
+<p align="center">
+  An experimental, browser-based Nintendo Switch runtime built with <strong>Zig</strong>, <strong>TypeScript</strong>, and <strong>WebGPU</strong>.
+</p>
 
 Raijin runs 100% client-side inside your browser (Bring Your Own File). Nothing is uploaded to a server—you load your own dumped keys and game files directly into local memory, and the emulator handles parsing, decryption, and execution on your own hardware.
 
