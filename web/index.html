@@ -1,58 +1,155 @@
 <!DOCTYPE html>
-<html lang="nl" class="dark">
+<html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Raijin ⚡ — Nintendo Switch Web Runtime</title>
+  <meta name="theme-color" content="#1A1A1F" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" href="/raijin-logo.png" />
+  <title>Raijin</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body { margin: 0; background: #121215; color: #E4E4E7; font-family: system-ui, sans-serif; overflow: hidden; }
+    input[type="range"] { accent-color: #38BDF8; cursor: pointer; }
+  </style>
 </head>
-<body class="min-h-screen bg-zinc-950 text-zinc-100 antialiased selection:bg-amber-500/30">
-  <div class="mx-auto flex max-w-5xl flex-col items-center px-4 py-8">
-    <!-- Header -->
-    <header class="mb-6 flex flex-col items-center text-center">
-      <div class="mb-2 inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300">
-        <span>BYOF Switch Runtime</span>
-        <span class="text-amber-500/60">•</span>
-        <span>Phase 4.5 (ExeFS &amp; NSO0)</span>
+<body class="flex h-screen w-screen flex-col bg-[#121215] text-zinc-200">
+  <input id="keysInput" type="file" accept=".keys,.txt" class="hidden" />
+  <input id="gamesInput" type="file" accept=".nsp,.xci" multiple class="hidden" />
+  <header class="flex h-[34px] shrink-0 items-center justify-between border-b border-[#26262C] bg-[#1A1A1F] px-3 text-[13px]">
+    <div class="flex items-center gap-1">
+      <div class="mr-2 flex items-center gap-2 font-semibold text-white">
+        <img src="/raijin-logo.png" alt="Raijin" class="h-5 w-5 rounded object-contain" />
+        <span>Raijin</span>
       </div>
-      <h1 class="bg-gradient-to-r from-white via-zinc-200 to-amber-400 bg-clip-text text-4xl font-extrabold tracking-tight text-transparent sm:text-5xl">
-        Raijin ⚡
-      </h1>
-      <p class="mt-1.5 text-sm text-zinc-400">
-        WebAssembly (Zig) + WebGPU + SharedArrayBuffer Engine
-      </p>
-
-      <!-- Status Pills -->
-      <div class="mt-4 flex flex-wrap justify-center gap-2">
-        <span id="wasmStatus" class="rounded-lg border border-zinc-800 bg-zinc-900/90 px-3 py-1.5 text-xs font-medium text-zinc-300 shadow-sm">Zig Wasm: Laden...</span>
-        <span id="gpuStatus" class="rounded-lg border border-zinc-800 bg-zinc-900/90 px-3 py-1.5 text-xs font-medium text-zinc-300 shadow-sm">WebGPU: Checken...</span>
-        <span id="sabStatus" class="rounded-lg border border-zinc-800 bg-zinc-900/90 px-3 py-1.5 text-xs font-medium text-zinc-300 shadow-sm">SharedArrayBuffer: Checken...</span>
-        <span id="fpsCounter" class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 font-mono text-xs font-semibold text-emerald-400">FPS: 0</span>
+      <div class="relative">
+        <button data-menu="file" class="menu-trigger rounded px-2.5 py-1 text-zinc-300 hover:bg-[#26262C]">File</button>
+        <div id="menu-file" class="menu-dropdown hidden absolute left-0 top-full z-50 w-48 rounded border border-[#26262C] bg-[#1A1A1F] py-1 shadow-xl">
+          <button id="actLoadKeys" class="w-full px-3 py-1.5 text-left text-xs hover:bg-[#26262C]">Load prod.keys...</button>
+          <button id="actAddFiles" class="w-full px-3 py-1.5 text-left text-xs hover:bg-[#26262C]">Add Game Files...</button>
+          <button id="actAddFolder" class="w-full px-3 py-1.5 text-left text-xs hover:bg-[#26262C]">Open Games Folder...</button>
+        </div>
       </div>
-    </header>
-
-    <!-- BYOF Dropzones -->
-    <section class="mb-5 grid w-full max-w-3xl grid-cols-1 gap-4 sm:grid-cols-2">
-      <div id="keyDropzone" class="group cursor-pointer rounded-2xl border-2 border-dashed border-amber-500/40 bg-zinc-900/60 p-5 text-center transition hover:border-amber-400 hover:bg-zinc-900">
-        <div class="text-sm font-semibold text-zinc-100 group-hover:text-amber-300">1. Laad <code class="rounded bg-zinc-800 px-1.5 py-0.5 text-amber-300">prod.keys</code></div>
-        <input type="file" id="keyInput" class="hidden" />
-        <div id="keyInfo" class="mt-2 text-xs text-amber-400/90">Nog geen keys geladen</div>
+      <div class="relative">
+        <button data-menu="emulation" class="menu-trigger rounded px-2.5 py-1 text-zinc-300 hover:bg-[#26262C]">Emulation</button>
+        <div id="menu-emulation" class="menu-dropdown hidden absolute left-0 top-full z-50 w-44 rounded border border-[#26262C] bg-[#1A1A1F] py-1 shadow-xl">
+          <button id="actStopGame" class="w-full px-3 py-1.5 text-left text-xs hover:bg-[#26262C]">Stop Emulation</button>
+          <button id="actOpenDebugger" class="w-full px-3 py-1.5 text-left text-xs hover:bg-[#26262C]">CPU / HLE Debugger</button>
+        </div>
       </div>
-
-      <div id="dropzone" class="group cursor-pointer rounded-2xl border-2 border-dashed border-sky-500/40 bg-zinc-900/60 p-5 text-center transition hover:border-sky-400 hover:bg-zinc-900">
-        <div class="text-sm font-semibold text-zinc-100 group-hover:text-sky-300">2. Laad <code class="rounded bg-zinc-800 px-1.5 py-0.5 text-sky-300">.nsp</code> Game File</div>
-        <input type="file" id="fileInput" class="hidden" />
-        <div id="fileInfo" class="mt-2 text-xs text-sky-400/90">Nog geen game geladen</div>
+      <div class="relative">
+        <button data-menu="view" class="menu-trigger rounded px-2.5 py-1 text-zinc-300 hover:bg-[#26262C]">View</button>
+        <div id="menu-view" class="menu-dropdown hidden absolute left-0 top-full z-50 w-40 rounded border border-[#26262C] bg-[#1A1A1F] py-1 shadow-xl">
+          <button id="actGridView" class="w-full px-3 py-1.5 text-left text-xs hover:bg-[#26262C]">Grid View</button>
+          <button id="actListView" class="w-full px-3 py-1.5 text-left text-xs hover:bg-[#26262C]">List View</button>
+          <button id="actFullscreen" class="w-full px-3 py-1.5 text-left text-xs hover:bg-[#26262C]">Fullscreen</button>
+        </div>
       </div>
-    </section>
+      <div class="relative">
+        <button data-menu="tools" class="menu-trigger rounded px-2.5 py-1 text-zinc-300 hover:bg-[#26262C]">Tools</button>
+        <div id="menu-tools" class="menu-dropdown hidden absolute left-0 top-full z-50 w-44 rounded border border-[#26262C] bg-[#1A1A1F] py-1 shadow-xl">
+          <button id="actClearGames" class="w-full px-3 py-1.5 text-left text-xs text-red-400 hover:bg-[#26262C]">Clear Library</button>
+        </div>
+      </div>
+      <button id="actAbout" class="rounded px-2.5 py-1 text-zinc-300 hover:bg-[#26262C]">Help</button>
+    </div>
+    <div class="flex items-center gap-2">
+      <button id="btnTopKeys" class="rounded border border-[#26262C] bg-[#121215] px-2.5 py-0.5 text-xs hover:border-zinc-500">Load prod.keys</button>
+      <button id="btnTopDebugger" class="rounded border border-[#26262C] bg-[#121215] px-2.5 py-0.5 text-xs hover:border-zinc-500">Debugger</button>
+    </div>
+  </header>
 
-    <!-- ExeFS / NSO0 Inspector -->
-    <pre id="nspInspector" style="display:none" class="mb-5 max-h-56 w-full max-w-3xl overflow-y-auto rounded-xl border border-emerald-500/30 bg-zinc-900/95 p-4 font-mono text-xs leading-relaxed text-emerald-300 shadow-lg"></pre>
+  <div class="flex h-[44px] shrink-0 items-center justify-between border-b border-[#26262C] bg-[#121215] px-4">
+    <div class="flex items-center gap-3">
+      <div class="flex rounded border border-[#26262C] bg-[#1A1A1F] p-0.5 text-xs">
+        <button id="btnViewGrid" class="rounded bg-[#26262C] px-2 py-0.5 text-white">Grid</button>
+        <button id="btnViewList" class="rounded px-2 py-0.5 text-zinc-400">List</button>
+      </div>
+      <div class="flex items-center gap-2 text-xs text-zinc-400">
+        <span>Icon Size:</span>
+        <input id="iconSizeSlider" type="range" min="130" max="260" value="185" class="h-1 w-24" />
+      </div>
+      <select id="graphicsProfile" class="rounded-full border border-[#26262C] bg-[#1A1A1F] px-3 py-1 text-xs text-zinc-200 outline-none">
+        <option value="540p">Graphics: 540p Performance</option>
+        <option value="720p">Graphics: 720p Native</option>
+      </select>
+      <button id="btnAddGames" class="rounded-full border border-[#26262C] bg-[#1A1A1F] px-3.5 py-1 text-xs font-medium hover:border-zinc-500">+ Add Games</button>
+    </div>
+    <input id="searchInput" type="text" placeholder="Search games..." class="w-56 rounded-full border border-[#26262C] bg-[#1A1A1F] px-3.5 py-1 text-xs text-zinc-200 outline-none focus:border-zinc-500" />
+  </div>
+  <main class="relative flex-1 overflow-hidden bg-[#121215]">
+    <div id="libraryView" class="h-full w-full overflow-y-auto p-6">
+      <div id="emptyState" class="flex h-full flex-col items-center justify-center text-center">
+        <img src="/raijin-logo.png" alt="Raijin" class="mb-3 h-12 w-12 opacity-80" />
+        <p class="text-sm font-medium text-zinc-300">No games in library yet</p>
+        <p class="mt-1 max-w-md text-xs text-zinc-500">Click <span class="text-zinc-300">+ Add Games</span> to select your Nintendo Switch <code class="text-zinc-400">.nsp</code> files or folder, and load <code class="text-zinc-400">prod.keys</code>.</p>
+        <div class="mt-4 flex gap-2.5">
+          <button id="btnEmptyKeys" class="rounded-md border border-[#26262C] bg-[#1A1A1F] px-3.5 py-1.5 text-xs hover:border-zinc-500">1. Load prod.keys</button>
+          <button id="btnEmptyGames" class="rounded-md border border-[#26262C] bg-[#1A1A1F] px-3.5 py-1.5 text-xs hover:border-zinc-500">2. + Add Games (.nsp)</button>
+        </div>
+      </div>
+      <div id="gameGrid" class="hidden flex flex-wrap gap-6"></div>
+      <div id="gameList" class="hidden overflow-hidden rounded-lg border border-[#26262C] bg-[#1A1A1F]">
+        <table class="w-full border-collapse text-left text-xs">
+          <thead class="border-b border-[#26262C] bg-[#16161A] text-zinc-400">
+            <tr><th class="px-4 py-2">Title</th><th class="px-4 py-2">Format</th><th class="px-4 py-2">Size</th><th class="px-4 py-2 text-right">Action</th></tr>
+          </thead>
+          <tbody id="gameListBody" class="divide-y divide-[#26262C]"></tbody>
+        </table>
+      </div>
+    </div>
+    <div id="emulationView" class="hidden flex h-full w-full items-center justify-center bg-black p-3">
+      <div class="relative flex aspect-video max-h-full max-w-full items-center justify-center overflow-hidden rounded border border-[#26262C] bg-black">
+        <canvas id="screen" width="960" height="540" class="h-full w-full object-contain"></canvas>
+        <div class="absolute right-3 top-3 flex gap-2 opacity-80 hover:opacity-100">
+          <button id="btnViewportDebug" class="rounded border border-[#26262C] bg-[#1A1A1F]/90 px-2.5 py-1 text-xs">Debugger</button>
+          <button id="btnViewportStop" class="rounded border border-[#26262C] bg-[#1A1A1F]/90 px-2.5 py-1 text-xs hover:border-red-500">Stop (Esc)</button>
+        </div>
+      </div>
+    </div>
+  </main>
 
-    <!-- Viewport Canvas -->
-    <div class="overflow-hidden rounded-2xl border border-zinc-800 bg-black p-1 shadow-2xl shadow-black/80">
-      <canvas id="screen" width="800" height="600" class="max-w-full rounded-xl bg-black"></canvas>
+  <footer class="flex h-[26px] shrink-0 items-center justify-between border-t border-[#26262C] bg-[#1A1A1F] px-3 text-[11px] text-zinc-400">
+    <div class="flex items-center gap-3">
+      <span class="flex items-center gap-1.5"><span id="dotKeys" class="h-2 w-2 rounded-full bg-amber-500"></span><span id="statusKeys">Keys: Missing</span></span>
+      <span class="flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-emerald-500"></span><span>HLE v18.1.0</span></span>
+      <span class="flex items-center gap-1.5"><span id="dotGpu" class="h-2 w-2 rounded-full bg-sky-400"></span><span id="statusGpu">WebGPU • Vulkan</span></span>
+    </div>
+    <div class="flex items-center gap-3">
+      <div class="flex rounded border border-[#26262C] bg-[#121215] p-0.5 text-[10px] font-medium">
+        <button id="btnModeHandheld" class="rounded border border-sky-500/40 bg-[#1A1A1F] px-2 text-zinc-100">HANDHELD</button>
+        <button id="btnModeDocked" class="rounded px-2 text-zinc-500">DOCKED</button>
+      </div>
+      <span id="statusFps" class="font-mono font-semibold text-emerald-400">0.0 FPS</span>
+    </div>
+  </footer>
+
+  <div id="debuggerModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+    <div class="flex max-h-[85vh] w-full max-w-4xl flex-col rounded-lg border border-[#26262C] bg-[#1A1A1F] shadow-2xl">
+      <div class="flex items-center justify-between border-b border-[#26262C] px-4 py-2">
+        <span class="text-xs font-semibold text-white">Raijin CPU / HLE Debugger</span>
+        <button id="btnCloseDebugger" class="rounded px-2 py-0.5 text-xs text-zinc-400 hover:bg-[#26262C]">✕</button>
+      </div>
+      <div class="grid flex-1 grid-cols-1 gap-3 overflow-y-auto p-4 md:grid-cols-2">
+        <pre id="debugLog" class="h-72 overflow-y-auto rounded border border-[#26262C] bg-[#121215] p-3 font-mono text-[11px] text-emerald-300">Ready. Load prod.keys and select a game.</pre>
+        <pre id="debugRegs" class="h-72 overflow-y-auto rounded border border-[#26262C] bg-[#121215] p-3 font-mono text-[11px] text-zinc-300">PC: 0x0</pre>
+      </div>
     </div>
   </div>
+
+  <div id="gameSettingsModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+    <div class="w-full max-w-sm rounded-lg border border-[#26262C] bg-[#1A1A1F] shadow-2xl">
+      <div class="flex items-center justify-between border-b border-[#26262C] px-4 py-2">
+        <span id="gameSettingsTitle" class="text-xs font-semibold text-white">Game Properties</span>
+        <button id="btnCloseGameSettings" class="rounded px-2 py-0.5 text-xs text-zinc-400 hover:bg-[#26262C]">✕</button>
+      </div>
+      <div class="space-y-3 p-4 text-xs">
+        <div class="flex items-center justify-between"><span>Resolution</span><select id="perGameRes" class="rounded border border-[#26262C] bg-[#121215] px-2 py-1"><option value="540p">540p Performance</option><option value="720p">720p Native</option></select></div>
+        <div class="flex items-center justify-between"><span>No-Blur Bypass</span><input id="perGameNoBlur" type="checkbox" checked /></div>
+      </div>
+    </div>
+  </div>
+
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

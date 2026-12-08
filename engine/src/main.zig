@@ -2,7 +2,18 @@ const std = @import("std");
 const cpu = @import("cpu.zig");
 const Aes128 = std.crypto.core.aes.Aes128;
 
-var memory_buffer: [16 * 1024 * 1024]u8 = undefined;
+var fallback_buffer: [1024 * 1024]u8 = undefined;
+var dyn_buffer: ?[]u8 = null;
+
+fn getMem() []u8 {
+    if (dyn_buffer) |b| return b;
+    if (std.heap.page_allocator.alloc(u8, 160 * 1024 * 1024)) |b| {
+        dyn_buffer = b;
+        return b;
+    } else |_| {
+        return &fallback_buffer;
+    }
+}
 var loaded_size: usize = 0;
 
 var header_key: [32]u8 = [_]u8{0} ** 32;
@@ -26,8 +37,8 @@ var decrypted_nca_header: [0xC00]u8 = undefined;
 var player_x: f32 = 380.0;
 var player_y: f32 = 280.0;
 
-export fn get_buffer_ptr() [*]u8 { return &memory_buffer; }
-export fn get_max_buffer_size() usize { return memory_buffer.len; }
+export fn get_buffer_ptr() [*]u8 { return getMem().ptr; }
+export fn get_max_buffer_size() usize { return getMem().len; }
 export fn get_info_ptr() [*]u8 { return &info_buffer; }
 export fn get_info_len() usize { return info_len; }
 export fn get_largest_nca_offset() u64 { return found_nca_offset; }
@@ -63,8 +74,8 @@ fn parseHexBytes(hex: []const u8, out: []u8) bool {
 }
 
 export fn load_keys_buffer(size: usize) u32 {
-    const len = if (size > memory_buffer.len) memory_buffer.len else size;
-    const text = memory_buffer[0..len];
+    const len = if (size > getMem().len) getMem().len else size;
+    const text = getMem()[0..len];
     has_header_key = false;
 
     var lines = std.mem.splitScalar(u8, text, '\n');
@@ -148,17 +159,17 @@ fn decryptAesCtr(key: [16]u8, section_ctr: [8]u8, file_offset: u64, data: []u8) 
 }
 
 export fn scan_nsp_table(size: usize) u32 {
-    loaded_size = if (size > memory_buffer.len) memory_buffer.len else size;
+    loaded_size = if (size > getMem().len) getMem().len else size;
     found_nca_offset = 0;
     found_tik_offset = 0;
     found_tik_size = 0;
     has_enc_title_key = false;
     if (loaded_size < 16) return 0;
 
-    if (std.mem.readInt(u32, memory_buffer[0..4], .big) != 0x50465330) return 0;
+    if (std.mem.readInt(u32, getMem()[0..4], .big) != 0x50465330) return 0;
 
-    const file_count = readU32LE(memory_buffer[0..loaded_size], 4);
-    const string_table_size = readU32LE(memory_buffer[0..loaded_size], 8);
+    const file_count = readU32LE(getMem()[0..loaded_size], 4);
+    const string_table_size = readU32LE(getMem()[0..loaded_size], 8);
     const entries_offset: usize = 16;
     const string_table_offset: usize = entries_offset + (@as(usize, file_count) * 24);
     const data_base_offset: u64 = @as(u64, string_table_offset) + @as(u64, string_table_size);
@@ -168,16 +179,16 @@ export fn scan_nsp_table(size: usize) u32 {
     while (i < file_count and i < 64) : (i += 1) {
         const entry_pos = entries_offset + (@as(usize, i) * 24);
         if (entry_pos + 24 > loaded_size) break;
-        const data_offset = readU64LE(memory_buffer[0..loaded_size], entry_pos);
-        const file_size = readU64LE(memory_buffer[0..loaded_size], entry_pos + 8);
-        const name_offset = readU32LE(memory_buffer[0..loaded_size], entry_pos + 16);
+        const data_offset = readU64LE(getMem()[0..loaded_size], entry_pos);
+        const file_size = readU64LE(getMem()[0..loaded_size], entry_pos + 8);
+        const name_offset = readU32LE(getMem()[0..loaded_size], entry_pos + 16);
 
         const name_start = string_table_offset + @as(usize, name_offset);
         var name_end = name_start;
-        while (name_end < loaded_size and name_end < string_table_offset + string_table_size and memory_buffer[name_end] != 0) {
+        while (name_end < loaded_size and name_end < string_table_offset + string_table_size and getMem()[name_end] != 0) {
             name_end += 1;
         }
-        const file_name = if (name_end > name_start) memory_buffer[name_start..name_end] else "";
+        const file_name = if (name_end > name_start) getMem()[name_start..name_end] else "";
         if (std.mem.endsWith(u8, file_name, ".nca") and file_size > largest_size) {
             largest_size = file_size;
             found_nca_offset = data_base_offset + data_offset;
@@ -191,7 +202,7 @@ export fn scan_nsp_table(size: usize) u32 {
 
 export fn load_tik_buffer(size: usize) u32 {
     if (size >= 0x190) {
-        @memcpy(&enc_title_key, memory_buffer[0x180..0x190]);
+        @memcpy(&enc_title_key, getMem()[0x180..0x190]);
         has_enc_title_key = true;
         return 1;
     }
@@ -200,7 +211,7 @@ export fn load_tik_buffer(size: usize) u32 {
 
 export fn decrypt_nca_at_buffer(size: usize) u32 {
     if (!has_header_key or size < 0xC00) return 0;
-    decryptNcaHeaderXts(memory_buffer[0..0xC00], &decrypted_nca_header);
+    decryptNcaHeaderXts(getMem()[0..0xC00], &decrypted_nca_header);
     const sec0_start_block = readU32LE(&decrypted_nca_header, 0x240);
     found_exefs_offset = found_nca_offset + (@as(u64, sec0_start_block) * 0x200);
     return 1;
@@ -238,7 +249,7 @@ export fn decrypt_exefs_at_buffer(size: usize) u32 {
     for (0..8) |i| sec_ctr[i] = decrypted_nca_header[0x400 + 0x140 + (7 - i)];
 
     const pfs0_rel_offset = readU64LE(&decrypted_nca_header, 0x400 + 0x28);
-    decryptAesCtr(body_key, sec_ctr, found_exefs_offset - found_nca_offset, memory_buffer[0..size]);
+    decryptAesCtr(body_key, sec_ctr, found_exefs_offset - found_nca_offset, getMem()[0..size]);
 
     const pfs0_off: usize = @intCast(pfs0_rel_offset);
     var dbg_stream = std.io.fixedBufferStream(&info_buffer);
@@ -252,57 +263,67 @@ export fn decrypt_exefs_at_buffer(size: usize) u32 {
     var stream = std.io.fixedBufferStream(&info_buffer);
     const writer = stream.writer();
 
-    if (std.mem.readInt(u32, memory_buffer[pfs0_off..][0..4], .big) == 0x50465330) {
-        const file_count = readU32LE(memory_buffer[pfs0_off..size], 4);
-        const str_size = readU32LE(memory_buffer[pfs0_off..size], 8);
+    if (std.mem.readInt(u32, getMem()[pfs0_off..][0..4], .big) == 0x50465330) {
+        const file_count = readU32LE(getMem()[pfs0_off..size], 4);
+        const str_size = readU32LE(getMem()[pfs0_off..size], 8);
         const entries_off = pfs0_off + 16;
         const str_off = entries_off + (@as(usize, file_count) * 24);
         const data_base = str_off + @as(usize, str_size);
 
-        writer.print("ExeFS Ontsleuteld (AES-128-CTR)! Bestanden ({d}):\n", .{file_count}) catch {};
+        writer.print("ExeFS Ontsleuteld [v5b] (AES-128-CTR)! Bestanden [v5b] ({d}):\n", .{file_count}) catch {};
 
         var i: u32 = 0;
         while (i < file_count and i < 16) : (i += 1) {
             const ep = entries_off + (@as(usize, i) * 24);
-            const d_off = readU64LE(memory_buffer[0..size], ep);
-            const f_size = readU64LE(memory_buffer[0..size], ep + 8);
-            const n_off = readU32LE(memory_buffer[0..size], ep + 16);
+            const d_off = readU64LE(getMem()[0..size], ep);
+            const f_size = readU64LE(getMem()[0..size], ep + 8);
+            const n_off = readU32LE(getMem()[0..size], ep + 16);
 
             const ns = str_off + @as(usize, n_off);
             var ne = ns;
-            while (ne < size and memory_buffer[ne] != 0) ne += 1;
-            const fname = if (ne > ns) memory_buffer[ns..ne] else "?";
+            while (ne < size and getMem()[ne] != 0) ne += 1;
+            const fname = if (ne > ns) getMem()[ns..ne] else "?";
             writer.print(" - {s} ({d:.2} KB)\n", .{ fname, @as(f64, @floatFromInt(f_size)) / 1024.0 }) catch {};
 
             if (std.mem.eql(u8, fname, "main")) {
-                const main_pos = data_base + @as(usize, @intCast(d_off));
-                const main_end = main_pos + @as(usize, @intCast(f_size));
-                if (main_end <= size) {
-                    const guest_ram = memory_buffer[4 * 1024 * 1024 ..];
-                    const code_bytes = cpu.loadNso0(memory_buffer[main_pos..main_end], guest_ram);
-                    var n: usize = 0;
-                    while (n < 64 and cpu.step(guest_ram)) : (n += 1) {}
-                    const stop_inst = readU32LE(guest_ram, @intCast(cpu.state.pc -| 4));
-                    writer.print(" NSO0 .text uitgepakt (LZ4): {d:.2} KB in Guest RAM\n", .{ @as(f64, @floatFromInt(code_bytes)) / 1024.0 }) catch {};
-                    writer.print(" ARM64 CPU: {d} stappen | PC=0x{X} | X8=0x{X} | X9=0x{X} | StopInst=0x{X:0>8}\n", .{
-                        cpu.state.steps, cpu.state.pc, cpu.state.x[8], cpu.state.x[9], stop_inst
+                const p0 = data_base + @as(usize, @intCast(d_off));
+                const p1 = p0 + @as(usize, @intCast(f_size));
+                writer.print(" [main offset={d}KB end={d}KB buf={d}KB]\n", .{ p0 / 1024, p1 / 1024, size / 1024 }) catch {};
+ if (p1 <= size) {
+                    const ram = getMem()[64 * 1024 * 1024 ..];
+                    const inf = cpu.loadNso0Full(getMem()[p0..p1], ram);
+                    var k: usize = 0;
+                    while (k < 2000 and cpu.step(ram)) : (k += 1) {}
+                    writer.print(" NSO0: .text={d:.1}KB .rodata={d:.1}KB .data={d:.1}KB\n", .{
+                        @as(f64, @floatFromInt(inf.text_bytes)) / 1024.0,
+                        @as(f64, @floatFromInt(inf.rodata_bytes)) / 1024.0,
+                        @as(f64, @floatFromInt(inf.data_bytes)) / 1024.0,
                     }) catch {};
+                    if (cpu.state.hit_svc) {
+                        writer.print(" ARM64 -> SVC #0x{X} na {d} stappen! PC=0x{X}\n", .{
+                            cpu.state.last_svc, cpu.state.steps, cpu.state.pc
+                        }) catch {};
+                    } else {
+                        writer.print(" ARM64: {d} stappen | PC=0x{X} | Fault=0x{X:0>8}\n", .{
+                            cpu.state.steps, cpu.state.pc, cpu.state.fault_inst
+                        }) catch {};
+                    }
                 }
             }
         }
-        info_len = stream.pos;
+ info_len = stream.pos;
         return 1;
      } else {
         writer.print("PFS0 mismatch @ 0x{X} | Bytes: {X:0>2} {X:0>2} {X:0>2} {X:0>2} {X:0>2} {X:0>2} {X:0>2} {X:0>2}\n", .{
             pfs0_off,
-            memory_buffer[pfs0_off], memory_buffer[pfs0_off + 1],
-            memory_buffer[pfs0_off + 2], memory_buffer[pfs0_off + 3],
-            memory_buffer[pfs0_off + 4], memory_buffer[pfs0_off + 5],
-            memory_buffer[pfs0_off + 6], memory_buffer[pfs0_off + 7],
+            getMem()[pfs0_off], getMem()[pfs0_off + 1],
+            getMem()[pfs0_off + 2], getMem()[pfs0_off + 3],
+            getMem()[pfs0_off + 4], getMem()[pfs0_off + 5],
+            getMem()[pfs0_off + 6], getMem()[pfs0_off + 7],
         }) catch {};
         info_len = stream.pos;
     }
-    const m = memory_buffer[pfs0_off .. pfs0_off + 4];
+    const m = getMem()[pfs0_off .. pfs0_off + 4];
     dbg_w.print("ExeFS ontsleuteld op 0x{X}, eerste bytes: {X:0>2} {X:0>2} {X:0>2} {X:0>2}", .{ pfs0_off, m[0], m[1], m[2], m[3] }) catch {};
     info_len = dbg_stream.pos;
     return 1;
@@ -314,3 +335,11 @@ export fn update_player(dx: f32, dy: f32) void {
 }
 export fn get_player_x() f32 { return player_x; }
 export fn get_player_y() f32 { return player_y; }
+
+export fn get_cpu_pc() u64 { return cpu.state.pc; }
+export fn get_cpu_sp() u64 { return cpu.state.sp; }
+export fn get_cpu_steps() u64 { return cpu.state.steps; }
+export fn get_cpu_svc() u32 { return cpu.state.last_svc; }
+export fn get_cpu_hit_svc() u32 { return if (cpu.state.hit_svc) 1 else 0; }
+export fn get_cpu_fault_inst() u32 { return cpu.state.fault_inst; }
+export fn get_cpu_x(idx: usize) u64 { return if (idx < 31) cpu.state.x[idx] else 0; }
