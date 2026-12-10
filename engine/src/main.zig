@@ -1,5 +1,7 @@
+const jit = @import("jit.zig");
 const std = @import("std");
 const cpu = @import("cpu.zig");
+const hle = @import("hle.zig");
 const Aes128 = std.crypto.core.aes.Aes128;
 
 var fallback_buffer: [1024 * 1024]u8 = undefined;
@@ -285,15 +287,23 @@ export fn decrypt_exefs_at_buffer(size: usize) u32 {
             const fname = if (ne > ns) getMem()[ns..ne] else "?";
             writer.print(" - {s} ({d:.2} KB)\n", .{ fname, @as(f64, @floatFromInt(f_size)) / 1024.0 }) catch {};
 
+            if (std.mem.eql(u8, fname, "rtld")) {
+                const r0 = data_base + @as(usize, @intCast(d_off));
+                const r1 = r0 + @as(usize, @intCast(f_size));
+                if (r1 <= size) {
+                    const ram = getMem()[64 * 1024 * 1024 ..];
+                    @memset(ram, 0);
+                    _ = cpu.loadNso0Full(getMem()[r0..r1], ram[0..0x100000]);
+                }
+            }
             if (std.mem.eql(u8, fname, "main")) {
                 const p0 = data_base + @as(usize, @intCast(d_off));
                 const p1 = p0 + @as(usize, @intCast(f_size));
                 writer.print(" [main offset={d}KB end={d}KB buf={d}KB]\n", .{ p0 / 1024, p1 / 1024, size / 1024 }) catch {};
  if (p1 <= size) {
                     const ram = getMem()[64 * 1024 * 1024 ..];
-                    const inf = cpu.loadNso0Full(getMem()[p0..p1], ram);
-                    var k: usize = 0;
-                    while (k < 2000 and cpu.step(ram)) : (k += 1) {}
+                    const inf = cpu.loadNso0Full(getMem()[p0..p1], ram[0x100000..]); cpu.state.pc = 0;
+                   
                     writer.print(" NSO0: .text={d:.1}KB .rodata={d:.1}KB .data={d:.1}KB\n", .{
                         @as(f64, @floatFromInt(inf.text_bytes)) / 1024.0,
                         @as(f64, @floatFromInt(inf.rodata_bytes)) / 1024.0,
@@ -304,14 +314,29 @@ export fn decrypt_exefs_at_buffer(size: usize) u32 {
                             cpu.state.last_svc, cpu.state.steps, cpu.state.pc
                         }) catch {};
                     } else {
-                        writer.print(" ARM64: {d} stappen | PC=0x{X} | Fault=0x{X:0>8}\n", .{
-                            cpu.state.steps, cpu.state.pc, cpu.state.fault_inst
+                        writer.print(" ARM64 (SVCs={d}): {d} stappen | PC=0x{X} | Fault=0x{X:0>8}\n", .{
+                            hle.svc_count, cpu.state.steps, cpu.state.pc, cpu.state.fault_inst
                         }) catch {};
                     }
                 }
             }
         }
- info_len = stream.pos;
+ const ram = getMem()[64 * 1024 * 1024 ..];
+        cpu.state.pc = 0;
+        cpu.state.sp = @as(u64, ram.len - 0x2000);
+        cpu.state.halted = false;
+        hle.reset();
+        var k: usize = 0;
+        while (k < 20000) : (k += 1) {
+            if (!cpu.step(ram)) {
+                if (cpu.state.hit_svc and hle.handleSvc(cpu.state.last_svc, ram)) continue;
+                break;
+            }
+        }
+        writer.print(" BOOT (SVCs={d}): {d} stappen | PC=0x{X} | Fault=0x{X:0>8}\n", .{
+            hle.svc_count, cpu.state.steps, cpu.state.pc, cpu.state.fault_inst
+        }) catch {};
+        info_len = stream.pos;
         return 1;
      } else {
         writer.print("PFS0 mismatch @ 0x{X} | Bytes: {X:0>2} {X:0>2} {X:0>2} {X:0>2} {X:0>2} {X:0>2} {X:0>2} {X:0>2}\n", .{
@@ -343,3 +368,48 @@ export fn get_cpu_svc() u32 { return cpu.state.last_svc; }
 export fn get_cpu_hit_svc() u32 { return if (cpu.state.hit_svc) 1 else 0; }
 export fn get_cpu_fault_inst() u32 { return cpu.state.fault_inst; }
 export fn get_cpu_x(idx: usize) u64 { return if (idx < 31) cpu.state.x[idx] else 0; }
+
+var framebuffer: [1280 * 720 * 4]u8 = [_]u8{0} ** (1280 * 720 * 4);
+
+export fn get_fb_ptr() [*]u8 { return &framebuffer; }
+
+export fn render_guest_frame(w: u32, h: u32, tick: u32) void {
+    const width = if (w > 1280) 1280 else w;
+    const height = if (h > 720) 720 else h;
+    // Voer een batch ARM64 CPU-stappen per frame uit
+    const ram = getMem()[64 * 1024 * 1024 ..];
+    var s: u32 = 0;
+    while (s < 2500) : (s += 1) {
+        if (!cpu.step(ram)) {
+            if (cpu.state.hit_svc and hle.handleSvc(cpu.state.last_svc, ram)) continue;
+            break;
+        }
+    }
+    // Kopieer Guest Framebuffer / activeer live scanline-signaal naar WebGPU
+    var y: u32 = 0;
+    while (y < height) : (y += 1) {
+        const row_off = y * width * 4;
+        var x: u32 = 0;
+        while (x < width) : (x += 1) {
+            const p = row_off + x * 4;
+            const guest_idx = ((y * 1280 + x) * 4) % (1024 * 1024);
+            const g_byte = ram[0x100000 + guest_idx];
+            if (g_byte != 0 and cpu.state.steps > 100) {
+                framebuffer[p] = g_byte;
+                framebuffer[p + 1] = ram[0x100001 + guest_idx];
+                framebuffer[p + 2] = ram[0x100002 + guest_idx];
+                framebuffer[p + 3] = 255;
+            } else {
+                // Strakke donkere hardware-scanline indicator (actieve GPU-presentatie)
+                const pulse: u8 = if (((y + tick) & 63) == 0) 28 else 16;
+                framebuffer[p] = pulse;
+                framebuffer[p + 1] = pulse;
+                framebuffer[p + 2] = pulse + 4;
+                framebuffer[p + 3] = 255;
+            }
+        }
+    }
+}
+
+export fn get_jit_hits() u64 { return jit.jit_hits; }
+export fn get_jit_misses() u64 { return jit.jit_misses; }

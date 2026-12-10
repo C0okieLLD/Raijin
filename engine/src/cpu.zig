@@ -105,7 +105,7 @@ pub fn loadNso0Full(nso: []const u8, guest_ram: []u8) NsoLoadInfo {
     var info = NsoLoadInfo{};
     if (nso.len < 0x100) return info;
     if (std.mem.readInt(u32, nso[0..4], .big) != 0x4E534F30) return info;
-    @memset(guest_ram, 0);
+    // behoud bestaande modules in guest_ram
     const flags = readU32LE(nso, 0x0C);
     info.text_bytes = loadSegment(nso, guest_ram, readU32LE(nso, 0x10), readU32LE(nso, 0x14), readU32LE(nso, 0x18), readU32LE(nso, 0x60), (flags & 1) != 0);
     info.rodata_bytes = loadSegment(nso, guest_ram, readU32LE(nso, 0x20), readU32LE(nso, 0x24), readU32LE(nso, 0x28), readU32LE(nso, 0x64), (flags & 2) != 0);
@@ -355,7 +355,87 @@ pub fn step(guest_ram: []u8) bool {
             if (is_sub) updateFlagsSub(is_64, op1, op2, res) else updateFlagsAdd(is_64, op1, op2, res);
         }
         setReg(rd, res, false);
-    } else if ((inst & 0x1F800000) == 0x13000000) {
+    } else if ((inst & 0x1FE00000) == 0x1AC00000) {
+        // Data processing (2-source): UDIV, SDIV, LSLV, LSRV, ASRV, RORV (bijv. 0x9AC1210A = LSLV X10, X8, X1)
+        const is_64 = (inst >> 31) != 0;
+        const rm: usize = @intCast((inst >> 16) & 0x1F);
+        const opcode: u6 = @truncate((inst >> 10) & 0x3F);
+        const rn: usize = @intCast((inst >> 5) & 0x1F);
+        const rd: usize = @intCast(inst & 0x1F);
+        const a = if (is_64) getReg(rn, false) else (getReg(rn, false) & 0xFFFFFFFF);
+        const b = if (is_64) getReg(rm, false) else (getReg(rm, false) & 0xFFFFFFFF);
+        var res: u64 = 0;
+        if (is_64) {
+            const sh: u6 = @truncate(b);
+            res = switch (opcode) {
+                2 => if (b != 0) a / b else 0,
+                3 => if (b != 0) @bitCast(@divTrunc(@as(i64, @bitCast(a)), @as(i64, @bitCast(b)))) else 0,
+                8 => a << sh,
+                9 => a >> sh,
+                10 => @bitCast(@as(i64, @bitCast(a)) >> sh),
+                11 => std.math.rotr(u64, a, sh),
+                else => 0,
+            };
+        } else {
+            const a32: u32 = @truncate(a);
+            const b32: u32 = @truncate(b);
+            const sh: u5 = @truncate(b32);
+            res = switch (opcode) {
+                2 => if (b32 != 0) a32 / b32 else 0,
+                3 => if (b32 != 0) @as(u32, @bitCast(@divTrunc(@as(i32, @bitCast(a32)), @as(i32, @bitCast(b32))))) else 0,
+                8 => a32 << sh,
+                9 => a32 >> sh,
+                10 => @as(u32, @bitCast(@as(i32, @bitCast(a32)) >> sh)),
+                11 => std.math.rotr(u32, a32, sh),
+                else => 0,
+            };
+        }
+        setReg(rd, res, false);
+    } else if ((inst & 0x1F800000) == 0x1B000000) {
+        // MADD / MSUB (inclusief MUL Xd, Xn, Xm)
+        const is_64 = (inst >> 31) != 0;
+        const is_sub = ((inst >> 15) & 1) != 0;
+        const rm: usize = @intCast((inst >> 16) & 0x1F);
+        const ra: usize = @intCast((inst >> 10) & 0x1F);
+        const rn: usize = @intCast((inst >> 5) & 0x1F);
+        const rd: usize = @intCast(inst & 0x1F);
+        const prod = getReg(rn, false) *% getReg(rm, false);
+        const acc = getReg(ra, false);
+        var res = if (is_sub) (acc -% prod) else (acc +% prod);
+        if (!is_64) res &= 0xFFFFFFFF;
+        setReg(rd, res, false);
+ } else if ((inst & 0x1FE00000) == 0x0B200000) {
+        // ADD / ADDS / SUB / SUBS (extended register, bijv. 0x8B296129 = ADD X9, X9, W9, UXTW)
+        const is_64 = (inst >> 31) != 0;
+        const is_sub = ((inst >> 30) & 1) != 0;
+        const set_flags = ((inst >> 29) & 1) != 0;
+        const rm: usize = @intCast((inst >> 16) & 0x1F);
+        const opt: u3 = @truncate((inst >> 13) & 0x7);
+        const imm3: u6 = @truncate((inst >> 10) & 0x7);
+        const rn: usize = @intCast((inst >> 5) & 0x1F);
+        const rd: usize = @intCast(inst & 0x1F);
+
+        const op1 = getReg(rn, true);
+        var ext = getReg(rm, false);
+        ext = switch (opt) {
+            0 => ext & 0xFF, // UXTB
+            1 => ext & 0xFFFF, // UXTH
+            2, 3 => ext & 0xFFFFFFFF, // UXTW / UXTX
+            4 => @bitCast(@as(i64, @as(i8, @bitCast(@as(u8, @truncate(ext)))))), // SXTB
+            5 => @bitCast(@as(i64, @as(i16, @bitCast(@as(u16, @truncate(ext)))))), // SXTH
+            6 => @bitCast(@as(i64, @as(i32, @bitCast(@as(u32, @truncate(ext)))))), // SXTW
+            7 => ext, // SXTX
+        };
+        const op2 = ext << imm3;
+        var res = if (is_sub) op1 -% op2 else op1 +% op2;
+        if (!is_64) res &= 0xFFFFFFFF;
+        if (set_flags) {
+            if (is_sub) updateFlagsSub(is_64, op1, op2, res) else updateFlagsAdd(is_64, op1, op2, res);
+            setReg(rd, res, false);
+        } else {
+            setReg(rd, res, true);
+        }
+ } else if ((inst & 0x1F800000) == 0x13000000) {
         // UBFM / SBFM (LSL, LSR, ASR, UXTW, SXTW)
         const is_64 = (inst >> 31) != 0;
         const opc: u2 = @truncate((inst >> 29) & 0x3);
@@ -463,7 +543,50 @@ pub fn step(guest_ram: []u8) bool {
             }
         }
         setReg(rn, wb, true);
-    } else if ((inst & 0x3B000000) == 0x18000000) {
+    } else if ((inst & 0x3B200C00) == 0x38200800) {
+        // LDR / STR (register offset, bijv. 0xB8687809 = LDR W9, [X0, X8, LSL #2])
+        const size: u2 = @truncate((inst >> 30) & 0x3);
+        const opc: u2 = @truncate((inst >> 22) & 0x3);
+        const rm: usize = @intCast((inst >> 16) & 0x1F);
+        const opt: u3 = @truncate((inst >> 13) & 0x7);
+        const s_bit = ((inst >> 12) & 1) != 0;
+        const rn: usize = @intCast((inst >> 5) & 0x1F);
+        const rt: usize = @intCast(inst & 0x1F);
+
+        var idx = getReg(rm, false);
+        if (opt == 2) idx = idx & 0xFFFFFFFF; // UXTW
+        if (opt == 6) idx = @bitCast(@as(i64, @as(i32, @truncate(@as(i64, @bitCast(idx)))))); // SXTW
+        if (s_bit) idx = idx << size;
+
+        const addr = getReg(rn, true) +% idx;
+        if (addr + (@as(u64, 1) << size) > guest_ram.len) { state.fault_inst = inst; state.halted = true; return false; }
+
+        if (opc != 0) {
+            var val: u64 = switch (size) {
+                0 => guest_ram[@intCast(addr)],
+                1 => std.mem.readInt(u16, guest_ram[@intCast(addr)..][0..2], .little),
+                2 => readU32LE(guest_ram, @intCast(addr)),
+                3 => readU64LE(guest_ram, @intCast(addr)),
+            };
+            if (opc == 2) {
+                val = switch (size) {
+                    0 => @bitCast(@as(i64, @as(i8, @bitCast(@as(u8, @truncate(val)))))),
+                    1 => @bitCast(@as(i64, @as(i16, @bitCast(@as(u16, @truncate(val)))))),
+                    2 => @bitCast(@as(i64, @as(i32, @bitCast(@as(u32, @truncate(val)))))),
+                    3 => val,
+                };
+            }
+            setReg(rt, val, false);
+        } else {
+            const val = getReg(rt, false);
+            switch (size) {
+                0 => guest_ram[@intCast(addr)] = @truncate(val),
+                1 => std.mem.writeInt(u16, guest_ram[@intCast(addr)..][0..2], @truncate(val), .little),
+                2 => writeU32LE(guest_ram, @intCast(addr), @truncate(val)),
+                3 => writeU64LE(guest_ram, @intCast(addr), val),
+            }
+        }
+ } else if ((inst & 0x3B000000) == 0x18000000) {
         // LDR literal
         const opc: u2 = @truncate((inst >> 30) & 0x3);
         const imm19_raw: i32 = @bitCast(((inst >> 5) & 0x7FFFF) << 13);
@@ -477,7 +600,7 @@ pub fn step(guest_ram: []u8) bool {
         if ((inst >> 31) != 0) setReg(30, state.pc + 4, false);
         const raw: i32 = @bitCast((inst & 0x03FFFFFF) << 6);
         next_pc = @bitCast(@as(i64, @bitCast(state.pc)) +% ((@as(i64, raw) >> 6) * 4));
-    } else if ((inst & 0xFE1F0000) == 0xD61F0000) {
+    } else if ((inst & 0xFE000000) == 0xD6000000) {
         // BR / BLR / RET
         const opc: u2 = @truncate((inst >> 21) & 0x3);
         const rn: usize = @intCast((inst >> 5) & 0x1F);

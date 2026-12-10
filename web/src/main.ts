@@ -1,3 +1,4 @@
+import { RaijinWebGPU } from './gpu';
 import './style.css';
 
 interface WasmExports {
@@ -21,6 +22,8 @@ interface WasmExports {
   get_cpu_hit_svc(): number;
   get_cpu_fault_inst(): number;
   get_cpu_x(idx: number): bigint;
+ get_fb_ptr(): number;
+ render_guest_frame(w: number, h: number, tick: number): void;
 }
 
 interface GameEntry {
@@ -40,6 +43,8 @@ let viewMode: 'grid' | 'list' = 'grid';
 let iconSize = 185;
 let activeGame: GameEntry | null = null;
 let animFrameId = 0;
+const gpu = new RaijinWebGPU();
+let gpuReady = false;
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
@@ -232,26 +237,33 @@ function stopGame() {
   $('libraryView').classList.remove('hidden');
 }
 
-function startViewportLoop(game: GameEntry) {
+async function startViewportLoop(game: GameEntry) {
+  void game;
   const canvas = $('screen') as HTMLCanvasElement;
-  const ctx = canvas.getContext('2d')!;
+  const profile = ($('graphicsProfile') as HTMLSelectElement).value as '540p' | '720p';
+  if (!gpuReady) gpuReady = await gpu.init(canvas, profile);
+  else gpu.resize(canvas, profile);
+
   let last = performance.now();
   let frames = 0;
+  let frameTick = 0;
+
   const tick = (now: number) => {
-    if (!activeGame) return;
+    if (!activeGame || !exports) return;
     frames++;
+    frameTick++;
     if (now - last >= 500) {
       $('statusFps').textContent = `${((frames * 1000) / (now - last)).toFixed(1)} FPS`;
+      if (!$('debuggerModal').classList.contains('hidden')) updateDebuggerRegisters();
       frames = 0; last = now;
     }
-    ctx.fillStyle = '#09090B';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = '#E4E4E7';
-    ctx.font = '600 18px system-ui, sans-serif';
-    ctx.fillText(`Raijin Runtime — ${game.title}`, 28, 44);
-    ctx.fillStyle = '#71717A';
-    ctx.font = '13px monospace';
-    ctx.fillText(`NSO0 Loaded • PC: 0x${exports ? exports.get_cpu_pc().toString(16).toUpperCase() : '0'} • Steps: ${exports ? exports.get_cpu_steps() : 0}`, 28, 70);
+    const w = canvas.width;
+    const h = canvas.height;
+    exports.render_guest_frame(w, h, frameTick);
+    if (gpuReady) {
+      const fbView = new Uint8Array(exports.memory.buffer, exports.get_fb_ptr(), w * h * 4);
+      gpu.present(fbView);
+    }
     animFrameId = requestAnimationFrame(tick);
   };
   animFrameId = requestAnimationFrame(tick);
@@ -311,6 +323,7 @@ async function init() {
 
   ($('iconSizeSlider') as HTMLInputElement).oninput = (e) => { iconSize = Number((e.target as HTMLInputElement).value); renderGames(); };
   ($('searchInput') as HTMLInputElement).oninput = () => renderGames();
+ ($('graphicsProfile') as HTMLSelectElement).onchange = (e) => { const p = (e.target as HTMLSelectElement).value as '540p' | '720p'; gpu.resize($('screen') as HTMLCanvasElement, p); };
 
   const openDbg = () => { updateDebuggerRegisters(); $('debuggerModal').classList.remove('hidden'); };
   $('btnTopDebugger').onclick = openDbg;
