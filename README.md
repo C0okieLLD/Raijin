@@ -2,63 +2,136 @@
   <img src="web/public/svgviewer-png-output.png" alt="Raijin Logo" width="110" height="110" />
 </p>
 
-<h1 align="center">Raijin</h1>
+# Raijin
 
-<p align="center">
-  An experimental, browser-based Nintendo Switch runtime built with <strong>Zig</strong>, <strong>TypeScript</strong>, and <strong>WebGPU</strong>.
-</p>
+**An experimental, browser-based Nintendo Switch runtime built with Zig, TypeScript, WebAssembly, and WebGPU.**
 
-Raijin runs 100% client-side inside your browser (Bring Your Own File). Nothing is uploaded to a server—you load your own dumped keys and game files directly into local memory, and the emulator handles parsing, decryption, and execution on your own hardware.
+Raijin is an experimental project exploring how modern web technologies can be used to build a console runtime directly inside the browser.
 
-## Why Raijin?
+The project combines a Zig-based ARM64 execution core with a TypeScript frontend and a WebAssembly runtime.
 
-Most Switch emulators are heavy native desktop apps. Raijin explores how far modern web standards (**WebAssembly**, **SharedArrayBuffer**, and **WebGPU**) can push console emulation inside a regular browser tab—even on modest hardware like a dual-core Chromebook with 4 GB of RAM.
+## Project Goals
 
-## Roadmap & Current Progress
+Raijin explores the possibilities of running a complex console runtime entirely on the client side, using technologies such as:
 
-We are currently working through **Phase 5**:
+- WebAssembly
+- SharedArrayBuffer
+- Web Workers
+- WebGPU
+- WGSL
+- ARM64 emulation
 
-- [x] **NSP & NCA3 Parser:** Streams `.nsp` (PFS0) containers on demand via `file.slice()` without loading multi-gigabyte files all at once.
-- [x] **Hardware-free Crypto in Zig:** Parses `prod.keys` and decrypts NCA3 headers (**AES-128-XTS**) as well as ExeFS partitions (**AES-128-CTR** with `.tik` TitleKey support).
-- [x] **NSO0 LZ4 Decompressor:** Unpacks compressed `NSO0` executables (`main`) straight into virtual Switch Guest RAM.
-- [x] **ARMv8 (AArch64) CPU Core — Part 1:** Executes initial 64-bit instructions (`MOVZ`, `ADD`, `SUB`, `B`, `SVC`) inside `wasm32-freestanding`.
-- [ ] **ARMv8 CPU Core — Part 2 & Full NSO0 Loading:** Unpacking `.rodata`/`.data` (`rtld` + `main`) and adding bitmask logic (`ORR`), memory access (`LDR`/`STR`), branching (`BL`/`RET`), and system registers (`MRS`).
-- [ ] **Desktop-Style Emulator UI:** Clean game library view, live register inspector, and status bar.
-- [ ] **Horizon OS HLE:** Handling kernel `SVC` calls and core services (`hid`, `fs`, `nvdrv`).
-- [ ] **WebGPU & WGSL Renderer:** Sending framebuffers and textures from Guest RAM straight to the GPU.
-- [ ] **WASM JIT & Multi-Threading:** Dynamic recompilation of hot ARM64 blocks into WebAssembly functions and splitting CPU/GPU work across Web Workers.
+The long-term goal is to create a lightweight, browser-based runtime that can run on a wide range of hardware.
+
+## Current Development Status
+
+Raijin is under active development. It is an early experimental prototype and is not yet capable of running commercial Nintendo Switch games.
+
+### Implemented foundations
+
+- **Zig execution core** — Initial ARM64 CPU emulation.
+- **Instruction decoding** — Support for an initial set of AArch64 instructions.
+- **Memory management** — Guest memory and register state.
+- **HLE foundation** — Basic handling of selected system calls.
+- **IPC prototype** — Initial Horizon-style IPC message handling.
+- **JIT prototype** — Instruction-block caching for repeated execution.
+- **WebAssembly integration** — Zig engine exposed to the browser.
+- **TypeScript frontend** — Browser-side runtime integration.
+
+### In development
+
+- Expanded ARM64 instruction support.
+- More accurate guest memory management.
+- Integration of the JIT execution path.
+- Horizon OS service emulation.
+- WebGPU rendering pipeline.
+- Multi-threaded execution.
+- Improved executable loading and runtime compatibility.
+
+## Architecture
+
+| Component | Technology    | Responsibility                      |
+| --------- | ------------- | ----------------------------------- |
+| CPU Core  | Zig           | ARM64 instruction execution         |
+| HLE       | Zig           | System-call and service emulation   |
+| JIT       | Zig           | Instruction-block caching prototype |
+| Runtime   | WebAssembly   | Browser-side execution              |
+| Frontend  | TypeScript    | Runtime orchestration               |
+| UI        | Tailwind CSS  | User interface                      |
+| Graphics  | WebGPU / WGSL | Planned GPU rendering               |
 
 ## Tech Stack
 
-- **Zig (`0.13.0`):** Crypto, container parsers, LZ4 decompression, AArch64 CPU core, and HLE kernel (compiled to `wasm32-freestanding`).
-- **TypeScript & Vite:** File streaming, worker orchestration, and WebGPU setup.
-- **Tailwind CSS v4:** UI styling.
-- **WebGPU / WGSL:** Hardware-accelerated rendering pipeline.
+- **Zig 0.13.0** — CPU core, memory management, HLE and runtime components.
+- **TypeScript** — Frontend and browser integration.
+- **Vite** — Development server and frontend tooling.
+- **Tailwind CSS v4** — Interface styling.
+- **WebAssembly** — Execution environment.
+- **WebGPU / WGSL** — Planned graphics backend.
 
 ## Building & Running Locally
 
-### Prerequisites
-- [Zig 0.13.0](https://ziglang.org) (installed in `$HOME/zig` or available in your `PATH`)
-- Node.js (v18+) and npm
-- A browser with **WebGPU** and **SharedArrayBuffer** support (Chrome / ChromeOS recommended)
+### Requirements
+
+- Zig 0.13.0
+- Node.js 18+
+- npm
+- A modern browser with WebAssembly support
+
+WebGPU and SharedArrayBuffer support are required for the corresponding features.
 
 ### Quick Start
-1. Clone the repository:
-   ```bash
-   git clone https://github.com
-   cd Raijin
-   ```
-2. Compile the Zig engine to WebAssembly and install frontend dependencies:
-   ```bash
-   ./build.sh
-   ```
-3. Start the Vite dev server (configured with COOP/COEP headers for `SharedArrayBuffer`):
-   ```bash
-   cd web
-   npm run dev -- --host
-   ```
-4. Open `http://localhost:5173`, drop in your own `prod.keys`, and select an `.nsp` dump to inspect and run it.
+
+Clone the repository:
+
+```bash
+git clone <YOUR_REPOSITORY_URL>
+cd Raijin
+```
+
+Build the Zig engine:
+
+```bash
+./build.sh
+```
+
+Install frontend dependencies:
+
+```bash
+cd web
+npm install
+```
+
+Start the development server:
+
+```bash
+npm run dev -- --host
+```
+
+Open the local Vite address displayed in your terminal.
+
+## Roadmap
+
+- [x] Initial ARM64 CPU foundation
+- [x] Basic HLE implementation
+- [x] IPC prototype
+- [x] Instruction-block caching prototype
+- [ ] Expanded ARM64 instruction coverage
+- [ ] Reliable guest memory management
+- [ ] JIT execution integration
+- [ ] Horizon OS service improvements
+- [ ] WebGPU graphics backend
+- [ ] Multi-threaded runtime
+- [ ] Homebrew compatibility testing
 
 ## Legal Disclaimer
 
-Raijin is an independent, educational open-source project. This repository contains **no** Nintendo code, proprietary SDKs, firmware, cryptographic keys, or copyrighted game assets. You must supply your own legally obtained keys and game dumps to use this software.
+Raijin is an independent experimental software project. It is not affiliated with, endorsed by, or associated with Nintendo.
+
+The project does not distribute proprietary firmware, cryptographic keys, commercial game files, or copyrighted assets.
+
+Users are responsible for ensuring that any files they use are legally obtained and that their use complies with applicable laws.
+
+---
+
+**Raijin — Exploring console emulation in the browser.**
